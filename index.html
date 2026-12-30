@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,48 +6,121 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My GPS Game</title>
 <style>
-body{margin:0;background:#101827;color:white;font-family:Arial;text-align:center}
-h1{color:#35d7a0}
-button{padding:15px 25px;margin:10px;border:0;border-radius:10px;background:#35d7a0;font-size:17px}
-#status{margin:20px}
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #101827;
+  color: white;
+  text-align: center;
+  padding: 20px;
+}
+h1 { color: #42e8a5; }
+.card {
+  background: #1d2b40;
+  padding: 20px;
+  margin: 15px auto;
+  border-radius: 15px;
+  max-width: 400px;
+}
+input, button {
+  width: 90%;
+  padding: 13px;
+  margin: 8px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 16px;
+}
+button {
+  background: #42e8a5;
+  font-weight: bold;
+}
+#status { color: #42e8a5; }
 </style>
 </head>
 <body>
-<h1>MY GPS GAME</h1>
-<h3>Location Based Catch Game</h3>
-<div id="status">Location not started</div>
-<button onclick="startGPS()">Start GPS</button>
-<button onclick="catchPlayer()">CATCH</button>
-<script>
-let myLocation=null;
 
-function startGPS(){
- if(!navigator.geolocation){
-  document.getElementById("status").innerText="GPS not supported";
-  return;
- }
- navigator.geolocation.watchPosition(
-  p=>{
-   myLocation={
-    lat:p.coords.latitude,
-    lon:p.coords.longitude
-   };
-   document.getElementById("status").innerText=
-   "GPS Active\nLatitude: "+myLocation.lat+
-   "\nLongitude: "+myLocation.lon;
-  },
-  e=>document.getElementById("status").innerText=e.message,
-  {enableHighAccuracy:true}
- );
+<h1>📍 GPS CATCH GAME</h1>
+<p>Play with your friends in real locations!</p>
+
+<div class="card">
+<h3>Your Player ID</h3>
+<input id="playerId" placeholder="Enter your Player ID">
+<button onclick="savePlayer()">Save Player ID</button>
+</div>
+
+<div class="card">
+<h3>Add Friend</h3>
+<input id="friendId" placeholder="Enter Friend ID">
+<button onclick="addFriend()">Add Friend</button>
+</div>
+
+<div class="card">
+<h3>Your GPS Location</h3>
+<p id="location">Location not started</p>
+<button onclick="startGPS()">Start GPS</button>
+</div>
+
+<div class="card">
+<h3>Game Status</h3>
+<p id="status">Waiting to start...</p>
+</div>
+
+<script>
+let player = localStorage.getItem("playerId") || "";
+
+document.getElementById("playerId").value = player;
+
+function savePlayer() {
+  player = document.getElementById("playerId").value.trim();
+  if (!player) {
+    alert("Enter Player ID");
+    return;
+  }
+  localStorage.setItem("playerId", player);
+  document.getElementById("status").innerText =
+    "Player ID saved!";
 }
 
-function catchPlayer(){
- if(!myLocation){
-  alert("First start GPS!");
-  return;
- }
- alert("Your GPS is active! Nearby player detection will be added next.");
+function addFriend() {
+  const friend = document.getElementById("friendId").value.trim();
+  if (!friend) {
+    alert("Enter Friend ID");
+    return;
+  }
+  localStorage.setItem("friendId", friend);
+  document.getElementById("status").innerText =
+    "Friend ID saved: " + friend;
+}
+
+function startGPS() {
+  if (!navigator.geolocation) {
+    alert("GPS not supported");
+    return;
+  }
+
+  document.getElementById("status").innerText =
+    "Requesting GPS permission...";
+
+  navigator.geolocation.watchPosition(
+    position => {
+      const lat = position.coords.latitude;
+      const lon = position.coords.longitude;
+
+      document.getElementById("location").innerText =
+        "Latitude: " + lat.toFixed(5) +
+        "\nLongitude: " + lon.toFixed(5);
+
+      document.getElementById("status").innerText =
+        "GPS Active!";
+    },
+    error => {
+      document.getElementById("status").innerText =
+        "GPS Error: " + error.message;
+    },
+    { enableHighAccuracy: true }
+  );
 }
 </script>
+
 </body>
 </html>
