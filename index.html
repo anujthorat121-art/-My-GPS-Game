@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My GPS Game</title>
+<style>
+body{margin:0;background:#101827;color:white;font-family:Arial;text-align:center}
+h1{color:#35d7a0}
+button{padding:15px 25px;margin:10px;border:0;border-radius:10px;background:#35d7a0;font-size:17px}
+#status{margin:20px}
+</style>
+</head>
+<body>
+<h1>MY GPS GAME</h1>
+<h3>Location Based Catch Game</h3>
+<div id="status">Location not started</div>
+<button onclick="startGPS()">Start GPS</button>
+<button onclick="catchPlayer()">CATCH</button>
+<script>
+let myLocation=null;
+
+function startGPS(){
+ if(!navigator.geolocation){
+  document.getElementById("status").innerText="GPS not supported";
+  return;
+ }
+ navigator.geolocation.watchPosition(
+  p=>{
+   myLocation={
+    lat:p.coords.latitude,
+    lon:p.coords.longitude
+   };
+   document.getElementById("status").innerText=
+   "GPS Active\nLatitude: "+myLocation.lat+
+   "\nLongitude: "+myLocation.lon;
+  },
+  e=>document.getElementById("status").innerText=e.message,
+  {enableHighAccuracy:true}
+ );
+}
+
+function catchPlayer(){
+ if(!myLocation){
+  alert("First start GPS!");
+  return;
+ }
+ alert("Your GPS is active! Nearby player detection will be added next.");
+}
+</script>
+</body>
+</html>
