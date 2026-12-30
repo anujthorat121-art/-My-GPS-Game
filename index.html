@@ -1,31 +1,326 @@
-$("add").onclick=async()=>{
-  const id=$("friend").value.trim();
 
-  if(!id || id===uid) {
-    $("friendStatus").innerText="Invalid Player ID";
-    return;
-  }
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FriendCatch</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+body{margin:0;padding:15px;background:#101827;color:white;font-family:Arial}
+h2{text-align:center;color:#39d98a}
+.panel{background:#1d2a3d;padding:14px;border-radius:12px;margin:12px 0}
+input,button{box-sizing:border-box;width:100%;padding:13px;margin:6px 0;border:0;border-radius:8px}
+input{background:#29394f;color:white}
+button{background:#20b879;color:white;font-weight:bold}
+.stop{background:#d94343}
+#map{height:350px;border-radius:12px}
+.small{font-size:12px;word-break:break-all;color:#cbd5e1}
+</style>
+</head>
+<body>
 
-  try {
-    if(friends.includes(id)) {
-      $("friendStatus").innerText="Already added";
-      return;
-    }
+<h2>🎮 FRIEND CATCH</h2>
 
-    friends.push(id);
+<div class="panel">
+<b>Your Player ID</b>
+<p id="myid" class="small">Connecting...</p>
+<button id="copy">Copy Player ID</button>
+<p id="status">Connecting Firebase...</p>
+</div>
 
-    await updateDoc(doc(db,"players",uid),{
-      friends:friends
-    });
+<div class="panel">
+<b>Add Friend</b>
+<input id="friend" placeholder="Paste friend's Player ID">
+<button id="add">ADD FRIEND</button>
+<p id="friendStatus"></p>
+<div id="friends"></div>
+</div>
 
-    renderFriends();
-    listenFriends();
+<div class="panel">
+<b>GPS Sharing</b>
+<button id="start">START GPS</button>
+<button id="stop" class="stop">STOP GPS</button>
+<p id="gpsStatus">GPS is off</p>
+</div>
 
-    $("friendStatus").innerText=
-      "Added! Ask your friend to add your ID too.";
+<div class="panel">
+<b>Your Score: <span id="score">0</span></b>
+<button id="catch">🎯 CATCH FRIEND</button>
+<p id="gameStatus">Add a friend to play.</p>
+</div>
 
-    $("friend").value="";
-  } catch(e) {
-    $("friendStatus").innerText=e.message;
-  }
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script type="module">
+import {initializeApp}
+from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+
+import {getAuth,onAuthStateChanged,signInAnonymously}
+from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+import {
+getFirestore,doc,getDoc,setDoc,updateDoc,
+onSnapshot
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+const firebaseConfig={
+apiKey:"AIzaSyBUpydJygZWZM9MbhBgtvgWaaVo4L6_mx0",
+authDomain:"friendcatch-cf4e6.firebaseapp.com",
+projectId:"friendcatch-cf4e6",
+storageBucket:"friendcatch-cf4e6.firebasestorage.app",
+messagingSenderId:"237028243712",
+appId:"1:237028243712:web:878fe0e03468bb94259be5",
+measurementId:"G-LX8FG4LEV1"
 };
+
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const db=getFirestore(app);
+const $=id=>document.getElementById(id);
+
+let uid=null;
+let friends=[];
+let myPosition=null;
+let watchId=null;
+let friendPositions={};
+let markers={};
+let listeners=[];
+let score=0;
+let lastCatch=0;
+
+const map=L.map("map").setView([21.1702,72.8311],13);
+
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+maxZoom:19,
+attribution:"© OpenStreetMap contributors"
+}).addTo(map);
+
+let myMarker=null;
+
+function distance(a,b){
+const R=6371000;
+const rad=x=>x*Math.PI/180;
+const dLat=rad(b.lat-a.lat);
+const dLon=rad(b.lng-a.lng);
+const x=Math.sin(dLat/2)**2+
+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*
+Math.sin(dLon/2)**2;
+return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+
+function renderFriends(){
+$("friends").innerHTML=friends.length
+?friends.map(id=>`<p class="small">👤 ${id}</p>`).join("")
+:"No friends added.";
+}
+
+function listenFriends(){
+listeners.forEach(fn=>fn());
+listeners=[];
+
+friends.forEach(id=>{
+const ref=doc(db,"players",id,"locations","current");
+
+const unsub=onSnapshot(ref,snap=>{
+if(!snap.exists())return;
+
+const d=snap.data();
+
+if(d.isSharing && Number.isFinite(d.latitude)
+&& Number.isFinite(d.longitude)){
+
+friendPositions[id]={
+lat:d.latitude,lng:d.longitude
+};
+
+if(markers[id]){
+markers[id].setLatLng([d.latitude,d.longitude]);
+}else{
+markers[id]=L.marker([d.latitude,d.longitude])
+.addTo(map).bindPopup("Friend");
+}
+}else{
+delete friendPositions[id];
+if(markers[id]){
+map.removeLayer(markers[id]);
+delete markers[id];
+}
+}
+},err=>console.log(err.message));
+
+listeners.push(unsub);
+});
+}
+
+onAuthStateChanged(auth,async user=>{
+try{
+if(!user){
+await signInAnonymously(auth);
+return;
+}
+
+uid=user.uid;
+$("myid").innerText=uid;
+
+const ref=doc(db,"players",uid);
+const snap=await getDoc(ref);
+
+if(!snap.exists()){
+await setDoc(ref,{friends:[],score:0});
+}else{
+const data=snap.data();
+friends=data.friends||[];
+score=data.score||0;
+}
+
+$("score").innerText=score;
+renderFriends();
+listenFriends();
+$("status").innerText="Firebase connected";
+}catch(e){
+$("status").innerText=e.message;
+}
+});
+
+$("copy").onclick=async()=>{
+if(!uid)return;
+await navigator.clipboard.writeText(uid);
+$("status").innerText="Player ID copied";
+};
+
+$("add").onclick=async()=>{
+const id=$("friend").value.trim();
+
+if(!id||id===uid){
+$("friendStatus").innerText="Invalid Player ID";
+return;
+}
+if(friends.includes(id)){
+$("friendStatus").innerText="Already added";
+return;
+}
+
+try{
+const friendDoc=await getDoc(doc(db,"players",id));
+if(!friendDoc.exists()){
+$("friendStatus").innerText="Friend must open the game first.";
+return;
+}
+
+friends.push(id);
+await updateDoc(doc(db,"players",uid),{friends});
+renderFriends();
+listenFriends();
+
+$("friendStatus").innerText=
+"Added! Friend must add your ID too.";
+$("friend").value="";
+}catch(e){
+$("friendStatus").innerText=e.message;
+}
+};
+
+$("start").onclick=()=>{
+if(!navigator.geolocation){
+$("gpsStatus").innerText="GPS not supported";
+return;
+}
+if(watchId!==null)return;
+
+watchId=navigator.geolocation.watchPosition(async pos=>{
+myPosition={
+lat:pos.coords.latitude,
+lng:pos.coords.longitude
+};
+
+if(!myMarker){
+myMarker=L.marker([myPosition.lat,myPosition.lng])
+.addTo(map).bindPopup("You");
+}else{
+myMarker.setLatLng([myPosition.lat,myPosition.lng]);
+}
+
+map.setView([myPosition.lat,myPosition.lng],16);
+
+try{
+await setDoc(
+doc(db,"players",uid,"locations","current"),
+{
+latitude:myPosition.lat,
+longitude:myPosition.lng,
+isSharing:true,
+updatedAt:Date.now()
+}
+);
+$("gpsStatus").innerText="GPS sharing active";
+}catch(e){
+$("gpsStatus").innerText=e.message;
+}
+},err=>{
+$("gpsStatus").innerText=err.message;
+},{enableHighAccuracy:true,maximumAge:3000,timeout:15000});
+};
+
+$("stop").onclick=async()=>{
+if(watchId!==null){
+navigator.geolocation.clearWatch(watchId);
+watchId=null;
+}
+if(uid){
+await setDoc(doc(db,"players",uid,"locations","current"),
+{isSharing:false},{merge:true});
+}
+$("gpsStatus").innerText="GPS sharing stopped";
+};
+
+$("catch").onclick=async()=>{
+if(!myPosition){
+$("gameStatus").innerText="Start GPS first.";
+return;
+}
+if(Date.now()-lastCatch<5000){
+$("gameStatus").innerText="Wait a few seconds.";
+return;
+}
+
+let target=null;
+let nearest=Infinity;
+
+for(const id of friends){
+const p=friendPositions[id];
+if(!p)continue;
+const d=distance(myPosition,p);
+if(d<nearest){
+nearest=d;
+target=id;
+}
+}
+
+if(!target){
+$("gameStatus").innerText="No friend location available.";
+return;
+}
+
+if(nearest>30){
+$("gameStatus").innerText=
+"Friend is "+Math.round(nearest)+" metres away. Get within 30 metres.";
+return;
+}
+
+lastCatch=Date.now();
+score++;
+$("score").innerText=score;
+$("gameStatus").innerText="🎉 Friend tagged! +1 point";
+
+try{
+await updateDoc(doc(db,"players",uid),{score});
+}catch(e){
+$("gameStatus").innerText="Score save error: "+e.message;
+}
+};
+</script>
+</body>
+</html>
