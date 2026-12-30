@@ -1,208 +1,31 @@
-
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FriendCatch</title>
-<style>
-body{background:#101827;color:white;font-family:Arial;text-align:center;padding:15px}
-h1{color:#42e8a5}
-.card{background:#1d2b40;padding:18px;margin:15px auto;border-radius:14px;max-width:420px}
-input,button{box-sizing:border-box;width:95%;padding:13px;margin:7px;border:0;border-radius:8px;font-size:16px}
-button{background:#42e8a5;font-weight:bold}
-small{color:#bdc8d6;overflow-wrap:anywhere}
-</style>
-</head>
-<body>
-<h1>📍 FriendCatch</h1>
-<p>Play with your friends in real locations!</p>
-
-<div class="card">
-<h3>Your Player ID</h3>
-<p id="myid">Connecting...</p>
-<input id="name" placeholder="Your name">
-<button id="save">Save Name</button>
-</div>
-
-<div class="card">
-<h3>Add Friend</h3>
-<input id="friend" placeholder="Enter friend's Player ID">
-<button id="add">Add Friend</button>
-<p id="friendStatus"></p>
-</div>
-
-<div class="card">
-<h3>Your Location</h3>
-<p id="gps">Not started</p>
-<button id="start">Start GPS Sharing</button>
-<button id="stop">Stop GPS Sharing</button>
-</div>
-
-<div class="card">
-<h3>Friends</h3>
-<div id="friends">No friends yet</div>
-</div>
-
-<div class="card">
-<h3>Game Status</h3>
-<p id="status">Connecting...</p>
-</div>
-
-<script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
-import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
-import {
-getFirestore,doc,setDoc,getDoc,updateDoc,
-onSnapshot,serverTimestamp
-} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-
-const firebaseConfig={
-apiKey:"AIzaSyBUpydJygZWZM9MbhBgtvgWaaVo4L6_mx0",
-authDomain:"friendcatch-cf4e6.firebaseapp.com",
-projectId:"friendcatch-cf4e6",
-storageBucket:"friendcatch-cf4e6.firebasestorage.app",
-messagingSenderId:"237028243712",
-appId:"1:237028243712:web:878fe0e03468bb94259be5"
-};
-
-const app=initializeApp(firebaseConfig);
-const auth=getAuth(app);
-const db=getFirestore(app);
-const $=id=>document.getElementById(id);
-
-let uid=null,watch=null,friends=[],unsubscribers=[];
-
-function message(t){$("status").innerText=t;}
-
-async function startApp(){
-try{
-const result=await signInAnonymously(auth);
-uid=result.user.uid;
-$("myid").innerText=uid;
-
-const ref=doc(db,"players",uid);
-const snap=await getDoc(ref);
-if(!snap.exists()){
-await setDoc(ref,{name:"Player",friends:[]});
-}
-const data=(await getDoc(ref)).data();
-$("name").value=data.name||"";
-friends=data.friends||[];
-renderFriends();
-listenFriends();
-message("Firebase connected!");
-}catch(e){message("Error: "+e.message);}
-}
-
-$("save").onclick=async()=>{
-try{
-await updateDoc(doc(db,"players",uid),{
-name:$("name").value.trim()
-});
-message("Name saved!");
-}catch(e){message(e.message);}
-};
-
 $("add").onclick=async()=>{
-const id=$("friend").value.trim();
-if(!id||id===uid)return;
-try{
-const snap=await getDoc(doc(db,"players",id));
-if(!snap.exists()){
-$("friendStatus").innerText="Player not found";
-return;
-}
-if(friends.includes(id)){
-$("friendStatus").innerText="Already added";
-return;
-}
-friends.push(id);
-await updateDoc(doc(db,"players",uid),{friends});
-renderFriends();
-listenFriends();
-$("friendStatus").innerText="Friend added. Ask them to add your ID too.";
-$("friend").value="";
-}catch(e){$("friendStatus").innerText=e.message;}
+  const id=$("friend").value.trim();
+
+  if(!id || id===uid) {
+    $("friendStatus").innerText="Invalid Player ID";
+    return;
+  }
+
+  try {
+    if(friends.includes(id)) {
+      $("friendStatus").innerText="Already added";
+      return;
+    }
+
+    friends.push(id);
+
+    await updateDoc(doc(db,"players",uid),{
+      friends:friends
+    });
+
+    renderFriends();
+    listenFriends();
+
+    $("friendStatus").innerText=
+      "Added! Ask your friend to add your ID too.";
+
+    $("friend").value="";
+  } catch(e) {
+    $("friendStatus").innerText=e.message;
+  }
 };
-
-function renderFriends(){
-$("friends").innerHTML="";
-if(!friends.length){
-$("friends").innerText="No friends yet";
-return;
-}
-friends.forEach(id=>{
-const p=document.createElement("p");
-p.textContent=id;
-$("friends").appendChild(p);
-});
-}
-
-function listenFriends(){
-unsubscribers.forEach(fn=>fn());
-unsubscribers=[];
-friends.forEach(id=>{
-const unsub=onSnapshot(
-doc(db,"players",id,"locations","current"),
-snap=>{
-let old=document.getElementById("loc-"+id);
-if(old)old.remove();
-const p=document.createElement("p");
-p.id="loc-"+id;
-if(snap.exists()){
-const d=snap.data();
-p.textContent=id+": "+(d.isSharing?
-d.latitude+", "+d.longitude:"Not sharing");
-}else{
-p.textContent=id+": No location yet";
-}
-$("friends").appendChild(p);
-},
-e=>message("Location permission needed: "+e.message)
-);
-unsubscribers.push(unsub);
-});
-}
-
-$("start").onclick=()=>{
-if(!uid||!navigator.geolocation){
-message("GPS unavailable");
-return;
-}
-if(watch!==null)return;
-watch=navigator.geolocation.watchPosition(async pos=>{
-const latitude=pos.coords.latitude;
-const longitude=pos.coords.longitude;
-$("gps").textContent=latitude.toFixed(5)+", "+longitude.toFixed(5);
-try{
-await setDoc(doc(db,"players",uid,"locations","current"),{
-latitude,longitude,isSharing:true,
-updatedAt:serverTimestamp()
-});
-message("GPS sharing active!");
-}catch(e){message(e.message);}
-},e=>message("GPS error: "+e.message),
-{enableHighAccuracy:true});
-};
-
-$("stop").onclick=async()=>{
-if(watch!==null){
-navigator.geolocation.clearWatch(watch);
-watch=null;
-}
-try{
-if(uid){
-await setDoc(doc(db,"players",uid,"locations","current"),{
-isSharing:false
-},{merge:true});
-}
-$("gps").textContent="Sharing stopped";
-message("GPS sharing stopped");
-}catch(e){message(e.message);}
-};
-
-startApp();
-</script>
-</body>
-</html>
